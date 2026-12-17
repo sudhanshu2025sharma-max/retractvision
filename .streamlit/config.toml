@@ -1,0 +1,8 @@
+# .streamlit/config.toml
+
+[server]
+maxUploadSize = 500          # MB — increase from default 200
+enableXsrfProtection = false # Disable XSRF if behind proxy
+
+[browser]
+gatherUsageStats = false

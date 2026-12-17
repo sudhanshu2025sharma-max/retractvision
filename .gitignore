@@ -1,0 +1,22 @@
+# Virtual environment — never commit this
+retractvision_env/
+
+# Environment secrets
+.env
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Data files (may contain sensitive info)
+*.csv
+*.xlsx
+data/
+
+# Streamlit cache
+.streamlit/secrets.toml
+
+# Conference paper drafts and PDF references
+Papers/
+Paper/
