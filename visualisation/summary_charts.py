@@ -19,6 +19,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import plotly.express as px
 from plotly.subplots import make_subplots
+from ui.theme import CLASSIFICATION_COLORS, COPE_COLORS, TREND_COLORS, style_plotly
 
 
 # ---------------------------------------------------------------------------
@@ -118,28 +119,28 @@ def render_metric_cards(
     avg_ttr = round(ttr_vals.mean(), 1) if len(ttr_vals) > 0 else 0.0
 
     # ── Row 1 ────────────────────────────────────────────────────
-    st.markdown("### 📊 Dataset Overview")
+    st.markdown("### :material/analytics: Dataset Overview")
     c1, c2, c3, c4, c5, c6 = st.columns(6)
-    c1.metric("📄 Papers",       f"{total:,}")
-    c2.metric("🏛️ Institutions", f"{unique_insts:,}")
-    c3.metric("🌍 Countries",    f"{unique_countries:,}")
-    c4.metric("🔴 Bad",          f"{bad_n:,}")
-    c5.metric("🟢 Good",         f"{good_n:,}")
-    c6.metric("⚪ Neutral",       f"{neutral_n:,}")
+    c1.metric("Papers",       f"{total:,}")
+    c2.metric("Institutions", f"{unique_insts:,}")
+    c3.metric("Countries",    f"{unique_countries:,}")
+    c4.metric("Bad",          f"{bad_n:,}")
+    c5.metric("Good",         f"{good_n:,}")
+    c6.metric("Neutral",      f"{neutral_n:,}")
 
     # ── Row 2 ────────────────────────────────────────────────────
     st.markdown("")
     d1, d2, d3, d4 = st.columns(4)
-    d1.metric("⚠️ Post-retraction citations",
+    d1.metric("Post-retraction citations",
               f"{post_cit_papers:,}",
               help="Papers with at least 1 citation after retraction date")
-    d2.metric("🚨 Concern flags",
+    d2.metric("Concern flags",
               f"{concern_n:,}",
               help="Papers with rising post-retraction citations")
-    d3.metric("📐 Avg FWCI",
+    d3.metric("Avg FWCI",
               f"{avg_fwci}",
               help="Field-Weighted Citation Impact (from OpenAlex)")
-    d4.metric("⏱️ Avg retraction lag",
+    d4.metric("Avg retraction lag",
               f"{avg_ttr} yrs",
               help="Average years between publication and retraction")
 
@@ -182,8 +183,8 @@ def render_retractions_by_year_chart(df: pd.DataFrame):
         x=counts["Year"],
         y=counts["Count"],
         name="Retractions",
-        marker_color="#3B82F6",
-        opacity=0.8,
+        marker_color="#2563EB",
+        opacity=0.88,
         hovertemplate="<b>%{x}</b><br>Retractions: %{y}<extra></extra>",
     ))
 
@@ -192,18 +193,15 @@ def render_retractions_by_year_chart(df: pd.DataFrame):
         y=counts["Trend"],
         name="3-yr trend",
         mode="lines",
-        line=dict(color="#EF4444", width=2, dash="dot"),
+        line=dict(color="#B91C1C", width=2, dash="dot"),
         hovertemplate="<b>%{x}</b><br>Trend: %{y:.1f}<extra></extra>",
     ))
 
+    style_plotly(fig, height=380, title="Retractions by Year")
     fig.update_layout(
-        title="Retractions by Year",
         xaxis_title="Year",
         yaxis_title="Number of Retractions",
-        plot_bgcolor="rgba(0,0,0,0)",
-        paper_bgcolor="rgba(0,0,0,0)",
         legend=dict(orientation="h", yanchor="bottom", y=1.02),
-        height=380,
         margin=dict(l=20, r=20, t=60, b=20),
         xaxis=dict(tickmode="linear", dtick=2),
     )
@@ -251,17 +249,14 @@ def render_institution_chart(df: pd.DataFrame, top_n: int = 15):
         x=inst_counts["Count"],
         y=inst_counts["Institution"],
         orientation="h",
-        marker_color="#8B5CF6",
+        marker_color="#1D4ED8",
         hovertemplate="<b>%{y}</b><br>Retractions: %{x}<extra></extra>",
     ))
 
+    style_plotly(fig, height=max(350, top_n * 28), title=f"Top {top_n} Institutions by Retraction Count")
     fig.update_layout(
-        title=f"Top {top_n} Institutions by Retraction Count",
         xaxis_title="Number of Retractions",
         yaxis_title="",
-        plot_bgcolor="rgba(0,0,0,0)",
-        paper_bgcolor="rgba(0,0,0,0)",
-        height=max(350, top_n * 28),
         margin=dict(l=20, r=20, t=60, b=20),
     )
 
@@ -281,24 +276,20 @@ def render_classification_donut(df: pd.DataFrame):
     counts = df["classification"].value_counts().reset_index()
     counts.columns = ["Classification", "Count"]
 
-    colour_map = {
-        "Bad":     "#EF4444",
-        "Good":    "#22C55E",
-        "Neutral": "#94A3B8",
-    }
-    colours = [colour_map.get(c, "#94A3B8") for c in counts["Classification"]]
+    colour_map = CLASSIFICATION_COLORS
+    colours = [colour_map.get(c, "#64748B") for c in counts["Classification"]]
 
     fig = go.Figure(go.Pie(
         labels=counts["Classification"],
         values=counts["Count"],
-        hole=0.5,
+        hole=0.55,
         marker_colors=colours,
+        marker=dict(line=dict(color="#FFFFFF", width=2)),
         hovertemplate="<b>%{label}</b><br>Count: %{value}<br>%{percent}<extra></extra>",
     ))
 
+    style_plotly(fig, height=320, title="Classification Distribution")
     fig.update_layout(
-        title="Classification Distribution",
-        height=320,
         margin=dict(l=20, r=20, t=60, b=20),
         showlegend=True,
         legend=dict(orientation="h", yanchor="bottom", y=-0.2),
@@ -326,19 +317,9 @@ def render_cope_breakdown(df: pd.DataFrame):
     cope_counts.columns = ["COPE Category", "Count"]
     cope_counts = cope_counts.sort_values("Count", ascending=True)
 
-    cope_colours = {
-        "Research Misconduct (Systemic)":   "#991B1B",
-        "Research Misconduct":              "#EF4444",
-        "Publisher/Editorial Error":        "#F97316",
-        "Unreliable Findings (Honest)":     "#22C55E",
-        "Authorship Issues":                "#3B82F6",
-        "Redundant Publication":            "#8B5CF6",
-        "Undisclosed Conflict of Interest": "#F59E0B",
-        "Legal/Ethical Issue":              "#EC4899",
-        "Unclassified":                     "#94A3B8",
-    }
+    cope_colours = COPE_COLORS
     colours = [
-        cope_colours.get(c, "#94A3B8")
+        cope_colours.get(c, "#64748B")
         for c in cope_counts["COPE Category"]
     ]
 
@@ -350,13 +331,10 @@ def render_cope_breakdown(df: pd.DataFrame):
         hovertemplate="<b>%{y}</b><br>Count: %{x}<extra></extra>",
     ))
 
+    style_plotly(fig, height=380, title="COPE Category Breakdown")
     fig.update_layout(
-        title="COPE Category Breakdown",
         xaxis_title="Number of Papers",
         yaxis_title="",
-        plot_bgcolor="rgba(0,0,0,0)",
-        paper_bgcolor="rgba(0,0,0,0)",
-        height=380,
         margin=dict(l=20, r=20, t=60, b=20),
     )
 
@@ -382,20 +360,14 @@ def render_trend_distribution(df: pd.DataFrame):
     trend_counts.columns = ["Trend", "Count"]
 
     trend_order   = ["ZERO_ALL", "CEASED", "STAGNATED", "DECLINING", "INCREASING"]
-    trend_colours = {
-        "ZERO_ALL":   "#64748B",
-        "CEASED":     "#22C55E",
-        "STAGNATED":  "#F59E0B",
-        "DECLINING":  "#3B82F6",
-        "INCREASING": "#EF4444",
-    }
+    trend_colours = TREND_COLORS
 
     trend_counts["Order"] = trend_counts["Trend"].map(
         {t: i for i, t in enumerate(trend_order)}
     ).fillna(99)
     trend_counts = trend_counts.sort_values("Order")
 
-    colours = [trend_colours.get(t, "#94A3B8") for t in trend_counts["Trend"]]
+    colours = [trend_colours.get(t, "#64748B") for t in trend_counts["Trend"]]
 
     fig = go.Figure(go.Bar(
         x=trend_counts["Trend"],
@@ -404,13 +376,10 @@ def render_trend_distribution(df: pd.DataFrame):
         hovertemplate="<b>%{x}</b><br>Papers: %{y}<extra></extra>",
     ))
 
+    style_plotly(fig, height=320, title="Citation Trend Distribution")
     fig.update_layout(
-        title="Citation Trend Distribution",
         xaxis_title="Trend",
         yaxis_title="Number of Papers",
-        plot_bgcolor="rgba(0,0,0,0)",
-        paper_bgcolor="rgba(0,0,0,0)",
-        height=320,
         margin=dict(l=20, r=20, t=60, b=20),
     )
 

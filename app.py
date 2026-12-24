@@ -10,7 +10,8 @@ from core.session_manager import get_session_summary, init_session_state
 from processing.pipeline_runner import RESULTS_FILE
 from ui.review_queue_page import render_review_queue_page
 from ui.sidebar           import render_sidebar
-from ui.upload_page       import load_saved_results, render_upload_page
+from ui.theme             import CLASSIFICATION_COLORS, TREND_COLORS, inject_theme, render_hero, style_plotly
+from ui.upload_page       import SAMPLE_RW_PATH, load_sample_demo, load_saved_results, render_upload_page
 
 # ── 1. Page config — MUST be first ───────────────────────────────────────────
 st.set_page_config(
@@ -20,24 +21,29 @@ st.set_page_config(
     initial_sidebar_state = SIDEBAR_STATE,
 )
 
-# ── 2. Init DB + session ──────────────────────────────────────────────────────
+# ── 2. Init DB + session + editorial theme ───────────────────────────────────
 init_db()
 init_session_state()
+inject_theme()
 
 # ── 3. Sidebar navigation ─────────────────────────────────────────────────────
 current_page = render_sidebar()
 
 
 def _render_no_results_guard(page_title: str) -> None:
-    """Friendly empty state with 1-click navigation or saved-results loading."""
+    """Friendly empty state with 1-click navigation, 50-record demo, or saved-results loading."""
     st.title(page_title)
     st.info(
-        "No analysis results are loaded yet. "
-        "Upload a Retraction Watch CSV on **Start & Upload** and click **Run Full Analysis**.",
+        "No analysis results are loaded yet. Upload a Retraction Watch CSV or load the "
+        "50-record Retraction Watch demo on **Start & Upload**.",
         icon=":material/info:",
     )
-    cols = st.columns(2 if RESULTS_FILE.exists() else 1)
-    with cols[0]:
+    has_demo = SAMPLE_RW_PATH.exists()
+    has_saved = RESULTS_FILE.exists()
+    col_specs = 1 + int(has_demo) + int(has_saved)
+    cols = st.columns(col_specs)
+    idx = 0
+    with cols[idx]:
         if st.button(
             "Go to Start & Upload",
             icon=":material/upload_file:",
@@ -46,8 +52,20 @@ def _render_no_results_guard(page_title: str) -> None:
         ):
             st.session_state["_nav_override"] = ":material/upload_file: Start & Upload"
             st.rerun()
-    if RESULTS_FILE.exists():
-        with cols[1]:
+    if has_demo:
+        idx += 1
+        with cols[idx]:
+            if st.button(
+                "Load 50-Record Demo",
+                icon=":material/dataset:",
+                use_container_width=True,
+            ):
+                if load_sample_demo():
+                    st.session_state["_nav_override"] = ":material/upload_file: Start & Upload"
+                    st.rerun()
+    if has_saved:
+        idx += 1
+        with cols[idx]:
             if st.button(
                 "Load Saved Results",
                 icon=":material/folder_open:",
@@ -75,8 +93,12 @@ elif current_page == ":material/analytics: Results Dashboard":
         df = classify_dataframe(df)
         st.session_state["df_summaries"] = df
 
-    st.title(":material/analytics: Results Dashboard")
-    st.caption(f"Showing analysis for **{len(df):,} retracted papers**.")
+    render_hero(
+        kicker="Interactive Analytics",
+        title="Results Dashboard",
+        subtitle=f"Showing verified post-retraction timelines, velocity shifts, and COPE classifications for {len(df):,} retracted papers.",
+        icon_name="graph-up",
+    )
 
     # ── Top-level KPIs ────────────────────────────────────────────────────────
     bad_n     = int((df["classification"] == "Bad").sum())     if "classification" in df.columns else 0
@@ -100,14 +122,8 @@ elif current_page == ":material/analytics: Results Dashboard":
         ":material/table_chart: All Data & Export",
     ])
 
-    colour_map = {"Bad": "#C62828", "Good": "#2E7D32", "Neutral": "#616161"}
-    trend_colour_map = {
-        "ZERO_ALL"  : "#424242",
-        "CEASED"    : "#2E7D32",
-        "INCREASING": "#B71C1C",
-        "STAGNATED" : "#E65100",
-        "DECLINING" : "#F57F17",
-    }
+    colour_map = CLASSIFICATION_COLORS
+    trend_colour_map = TREND_COLORS
 
     # ── TAB 1: Overview & Citation Trends ─────────────────────────────────────
     with tab_trends:
@@ -128,14 +144,22 @@ elif current_page == ":material/analytics: Results Dashboard":
                         cls_counts, names="Reason", values="Count",
                         color="Reason",
                         color_discrete_map={
-                            "Misconduct (Bad)": "#C62828",
-                            "Honest Error (Good)": "#2E7D32",
-                            "Unclear (Neutral)": "#616161",
+                            "Misconduct (Bad)": CLASSIFICATION_COLORS["Bad"],
+                            "Honest Error (Good)": CLASSIFICATION_COLORS["Good"],
+                            "Unclear (Neutral)": CLASSIFICATION_COLORS["Neutral"],
                         },
-                        hole=0.4,
+                        hole=0.58,
                     )
-                    fig.update_traces(textinfo="percent+value")
-                    fig.update_layout(height=360, margin=dict(t=20, b=20))
+                    fig.update_traces(
+                        textinfo="percent+value",
+                        marker=dict(line=dict(color="#FFFFFF", width=2)),
+                    )
+                    fig.add_annotation(
+                        text=f"<b>{len(df):,}</b><br><span style='font-size:11px;color:#64748B'>Papers</span>",
+                        x=0.5, y=0.5, showarrow=False, font=dict(size=20, color="#0F172A"),
+                    )
+                    style_plotly(fig, height=360)
+                    fig.update_layout(margin=dict(t=15, b=15, l=10, r=10), legend=dict(orientation="h", y=-0.12))
                     st.plotly_chart(fig, use_container_width=True)
                 except ImportError:
                     st.dataframe(cls_counts, use_container_width=True, hide_index=True)
@@ -152,8 +176,9 @@ elif current_page == ":material/analytics: Results Dashboard":
                         color="Trend", color_discrete_map=trend_colour_map,
                         text="Count",
                     )
-                    fig3.update_traces(textposition="outside")
-                    fig3.update_layout(showlegend=False, height=360, margin=dict(t=20, b=20))
+                    fig3.update_traces(textposition="outside", marker_line_width=0)
+                    style_plotly(fig3, height=360)
+                    fig3.update_layout(showlegend=False, margin=dict(t=20, b=20))
                     st.plotly_chart(fig3, use_container_width=True)
                 except ImportError:
                     st.dataframe(trend_counts, use_container_width=True, hide_index=True)
@@ -161,7 +186,7 @@ elif current_page == ":material/analytics: Results Dashboard":
         st.divider()
         st.subheader("Citation speed: before vs. after retraction")
         st.caption(
-            "Dots **above** the dashed diagonal line are being cited *faster* after retraction."
+            "Papers plotted **above** the dashed diagonal are accumulating citations *faster* after retraction than before."
         )
         vel_df = (
             df[df["pre_velocity"].notna() & df["post_velocity"].notna()].copy()
@@ -185,9 +210,23 @@ elif current_page == ":material/analytics: Results Dashboard":
                         "post_velocity": "After retraction (citations/year)",
                     },
                 )
+                fig4.update_traces(marker=dict(size=10, opacity=0.88, line=dict(width=1, color="#FFFFFF")))
                 max_v = max(vel_df["pre_velocity"].max(), vel_df["post_velocity"].max(), 1)
-                fig4.add_shape(type="line", x0=0, y0=0, x1=max_v, y1=max_v, line=dict(color="grey", dash="dash"))
-                fig4.update_layout(height=450)
+                fig4.add_shape(
+                    type="path",
+                    path=f"M 0,0 L 0,{max_v} L {max_v},{max_v} Z",
+                    fillcolor="rgba(185, 28, 28, 0.04)",
+                    line=dict(width=0),
+                    layer="below",
+                )
+                fig4.add_shape(type="line", x0=0, y0=0, x1=max_v, y1=max_v, line=dict(color="#64748B", dash="dash", width=1.5))
+                fig4.add_annotation(
+                    x=max_v * 0.25, y=max_v * 0.88,
+                    text="Faster After Retraction Zone",
+                    showarrow=False,
+                    font=dict(size=11, color="#B91C1C"),
+                )
+                style_plotly(fig4, height=450)
                 st.plotly_chart(fig4, use_container_width=True)
             except ImportError:
                 st.dataframe(vel_df[["title", "pre_velocity", "post_velocity"]].head(20), use_container_width=True)
@@ -252,8 +291,12 @@ elif current_page == ":material/analytics: Results Dashboard":
 elif current_page == ":material/search: Paper Explorer":
     if st.session_state.get("df_summaries") is None and st.session_state.get("df_processed") is None:
         _render_no_results_guard(":material/search: Paper Explorer")
-    st.title(":material/search: Paper Explorer")
-    st.caption("Inspect an individual paper's citation timeline, retraction reason, and classification.")
+    render_hero(
+        kicker="Single-Record Deep Dive",
+        title="Paper Explorer",
+        subtitle="Inspect an individual paper's annual citation timeline, retraction notice details, COPE mapping, and manual verification.",
+        icon_name="graph-up",
+    )
     from ui.paper_detail_page import render_paper_detail_page
     render_paper_detail_page()
 
@@ -267,7 +310,12 @@ elif current_page == ":material/fact_check: Review Queue":
 
 # ── PAGE 5: SETTINGS & HELP ───────────────────────────────────────────────────
 elif current_page == ":material/settings: Settings & Help":
-    st.title(":material/settings: Settings & Help")
+    render_hero(
+        kicker="System & Reference",
+        title="Settings & Help",
+        subtitle="Inspect local cache storage, review definitions, and view active API endpoints.",
+        icon_name="database",
+    )
 
     tab_cache, tab_glossary, tab_about = st.tabs([
         ":material/storage: Cache & Storage",

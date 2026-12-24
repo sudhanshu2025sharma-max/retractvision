@@ -3,6 +3,7 @@
 import ast
 import streamlit as st
 import pandas as pd
+from ui.theme import CLASSIFICATION_COLORS, COPE_COLORS, style_plotly
 
 
 def render_classification_page(embedded: bool = False):
@@ -39,25 +40,51 @@ def render_classification_page(embedded: bool = False):
 
     st.divider()
 
-    # ── Classification bar chart ─────────────────────────────────
+    # ── Classification & COPE Interactive Plotly Charts ───────────
     col_chart1, col_chart2 = st.columns(2)
 
     with col_chart1:
         st.markdown("**Classification Distribution**")
-        chart_data = pd.DataFrame({
-            "Category":    ["Bad", "Good", "Neutral"],
-            "Count":       [bad_n, good_n, neutral_n],
-        })
-        st.bar_chart(chart_data.set_index("Category"))
+        try:
+            import plotly.express as px
+            chart_data = pd.DataFrame({
+                "Category": ["Bad", "Good", "Neutral"],
+                "Count":    [bad_n, good_n, neutral_n],
+            })
+            fig_c = px.bar(
+                chart_data, x="Category", y="Count",
+                color="Category", color_discrete_map=CLASSIFICATION_COLORS,
+                text="Count",
+            )
+            fig_c.update_traces(textposition="outside", marker_line_width=0)
+            style_plotly(fig_c, height=320)
+            fig_c.update_layout(showlegend=False, margin=dict(t=20, b=20))
+            st.plotly_chart(fig_c, use_container_width=True)
+        except ImportError:
+            chart_data = pd.DataFrame({"Category": ["Bad", "Good", "Neutral"], "Count": [bad_n, good_n, neutral_n]})
+            st.bar_chart(chart_data.set_index("Category"))
 
     with col_chart2:
         st.markdown("**COPE Category Distribution**")
         if "primary_cope" in df.columns:
             cope_counts = df["primary_cope"].value_counts().reset_index()
             cope_counts.columns = ["COPE Category", "Count"]
-            st.bar_chart(cope_counts.set_index("COPE Category"))
+            cope_counts = cope_counts.sort_values("Count", ascending=True)
+            try:
+                import plotly.express as px
+                fig_cope = px.bar(
+                    cope_counts, x="Count", y="COPE Category", orientation="h",
+                    color="COPE Category", color_discrete_map=COPE_COLORS,
+                    text="Count",
+                )
+                fig_cope.update_traces(textposition="outside", marker_line_width=0)
+                style_plotly(fig_cope, height=320)
+                fig_cope.update_layout(showlegend=False, margin=dict(t=20, b=20), yaxis_title="")
+                st.plotly_chart(fig_cope, use_container_width=True)
+            except ImportError:
+                st.bar_chart(cope_counts.set_index("COPE Category"))
         else:
-            st.info("COPE mapping not yet run.")
+            st.info("COPE mapping not yet run.", icon=":material/info:")
 
     st.divider()
 

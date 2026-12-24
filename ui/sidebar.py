@@ -5,6 +5,7 @@ import streamlit as st
 
 from core.session_manager import clear_data, set_api_status
 from core.config          import APP_VERSION
+from ui.theme             import icon_svg
 
 # ── Page definitions ──────────────────────────────────────────────────────────
 # These must exactly match the page keys used in app.py routing.
@@ -17,9 +18,9 @@ PAGES: list[str] = [
 ]
 
 STATUS_DOT: dict[str, str] = {
-    "online" : ":green[●]",
-    "offline": ":red[●]",
-    "unknown": ":orange[●]",
+    "online" : '<span class="rv-dot rv-dot-online"></span>',
+    "offline": '<span class="rv-dot rv-dot-offline"></span>',
+    "unknown": '<span class="rv-dot rv-dot-unknown"></span>',
 }
 
 
@@ -59,9 +60,20 @@ def _apply_nav_override() -> None:
 
 
 def _render_header() -> None:
-    """Compact app branding."""
-    st.markdown("## :material/analytics: RetractVision")
-    st.caption(f"Retracted Paper Citation Analyser · v{APP_VERSION}")
+    """Compact editorial app branding."""
+    svg = icon_svg("shield-check", size=22, color="#1D4ED8")
+    st.markdown(
+        f"""
+        <div style="display:flex;align-items:center;gap:0.55rem;padding:0.2rem 0 0.1rem 0;">
+            {svg}
+            <div>
+                <div style="font-size:1.18rem;font-weight:700;color:#0F172A;line-height:1.15;">RetractVision</div>
+                <div style="font-size:0.76rem;color:#64748B;">Citation Persistence Audit · v{APP_VERSION}</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 def _render_navigation() -> str:
@@ -180,9 +192,13 @@ def _render_api_status() -> None:
     oa_s = st.session_state.get("api_status", {}).get("openalex", "unknown")
 
     col1, col2 = st.columns([3, 1])
+    dot_cr = STATUS_DOT.get(cr_s, STATUS_DOT["unknown"])
+    dot_oa = STATUS_DOT.get(oa_s, STATUS_DOT["unknown"])
     col1.markdown(
-        f"{STATUS_DOT.get(cr_s, ':orange[●]')} Crossref · "
-        f"{STATUS_DOT.get(oa_s, ':orange[●]')} OpenAlex"
+        f"<div style='font-size:0.86rem;color:#334155;padding-top:0.35rem;'>"
+        f"{dot_cr} Crossref &nbsp;&middot;&nbsp; {dot_oa} OpenAlex"
+        f"</div>",
+        unsafe_allow_html=True,
     )
     if col2.button("", icon=":material/refresh:", key="btn_recheck", help="Re-check database connections"):
         st.session_state.setdefault("api_status", {})["last_checked"] = None

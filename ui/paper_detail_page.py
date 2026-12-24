@@ -10,6 +10,7 @@ import ast
 import streamlit as st
 import pandas as pd
 import plotly.graph_objects as go
+from ui.theme import render_pill, style_plotly
 
 
 # ---------------------------------------------------------------------------
@@ -50,32 +51,39 @@ def _parse_timeline(val) -> dict:
 
 
 def _classification_badge(cls: str) -> str:
-    badges = {
-        "Bad":     "🔴 Bad (Misconduct)",
-        "Good":    "🟢 Good (Honest Error)",
-        "Neutral": "⚪ Neutral (Unclear)",
+    variants = {
+        "Bad":     ("Misconduct (Bad)", "bad", "exclamation-triangle"),
+        "Good":    ("Honest Error (Good)", "good", "check-circle"),
+        "Neutral": ("Unclear (Neutral)", "neutral", "clock"),
     }
-    return badges.get(cls, f"❓ {cls}")
+    label, var, ic = variants.get(cls, (str(cls), "neutral", "clock"))
+    return render_pill(label, variant=var, icon_name=ic)
 
 
 def _confidence_badge(conf: str) -> str:
-    badges = {
-        "HIGH":   "🟩 HIGH",
-        "MEDIUM": "🟨 MEDIUM",
-        "LOW":    "🟥 LOW",
+    key = str(conf).upper()
+    variants = {
+        "HIGH":   ("HIGH", "good", "check-circle"),
+        "MEDIUM": ("MEDIUM", "warn", "clock"),
+        "LOW":    ("LOW", "bad", "exclamation-triangle"),
     }
-    return badges.get(str(conf).upper(), conf)
+    label, var, ic = variants.get(key, (str(conf), "neutral", "clock"))
+    return render_pill(label, variant=var, icon_name=ic)
 
 
 def _trend_badge(trend: str) -> str:
-    badges = {
-        "CEASED":     "⛔ Ceased",
-        "DECLINING":  "📉 Declining",
-        "STABLE":     "➡️ Stable",
-        "RECOVERING": "📈 Recovering",
-        "INCREASING": "🚀 Increasing",
+    key = str(trend).upper()
+    variants = {
+        "ZERO_ALL":   ("No Citations", "neutral", "clock"),
+        "CEASED":     ("Ceased", "good", "check-circle"),
+        "STAGNATED":  ("Stagnated", "warn", "clock"),
+        "DECLINING":  ("Declining", "info", "graph-up"),
+        "STABLE":     ("Stable", "info", "graph-up"),
+        "RECOVERING": ("Recovering", "warn", "graph-up"),
+        "INCREASING": ("Increasing", "bad", "exclamation-triangle"),
     }
-    return badges.get(str(trend).upper(), trend)
+    label, var, ic = variants.get(key, (str(trend), "neutral", "graph-up"))
+    return render_pill(label, variant=var, icon_name=ic)
 
 
 # ---------------------------------------------------------------------------
@@ -98,7 +106,7 @@ def _render_timeline_chart(row: pd.Series, retraction_year: int):
     # Colour bars: pre (< retraction_year) = blue, post (>= retraction_year) = red
     # Matches processing/timeline_builder.py split convention exactly.
     colours = [
-        "#EF4444" if (retraction_year and y >= retraction_year) else "#3B82F6"
+        "#B91C1C" if (retraction_year and y >= retraction_year) else "#2563EB"
         for y in years
     ]
 
@@ -108,6 +116,7 @@ def _render_timeline_chart(row: pd.Series, retraction_year: int):
         x=years,
         y=counts,
         marker_color=colours,
+        marker_line_width=0,
         name="Citations per year",
         hovertemplate="<b>Year %{x}</b><br>Citations: %{y}<extra></extra>",
     ))
@@ -117,32 +126,31 @@ def _render_timeline_chart(row: pd.Series, retraction_year: int):
         fig.add_vline(
             x=retraction_year,
             line_dash="dash",
-            line_color="orange",
+            line_color="#D97706",
             annotation_text=f"Retracted {retraction_year}",
             annotation_position="top right",
-            annotation_font_color="orange",
+            annotation_font_color="#B45309",
         )
 
+    style_plotly(fig, height=360, title="Annual Citation Timeline")
     fig.update_layout(
-        title="Citation Timeline",
         xaxis_title="Year",
         yaxis_title="Citations",
-        plot_bgcolor="rgba(0,0,0,0)",
-        paper_bgcolor="rgba(0,0,0,0)",
         showlegend=False,
-        height=350,
-        margin=dict(l=20, r=20, t=50, b=20),
+        margin=dict(l=20, r=20, t=55, b=20),
         xaxis=dict(tickmode="linear", dtick=1),
     )
 
-    # Legend annotation
+    # Legend annotation (zero emoji)
     fig.add_annotation(
         x=0.01, y=0.99, xref="paper", yref="paper",
-        text="🔵 Pre-retraction   🔴 Post-retraction",
+        text="<span style='color:#2563EB'><b>■</b> Pre-retraction</span> &nbsp;&nbsp; <span style='color:#B91C1C'><b>■</b> Post-retraction</span>",
         showarrow=False,
-        font=dict(size=11),
-        bgcolor="rgba(255,255,255,0.7)",
-        borderpad=4,
+        font=dict(size=11, color="#334155"),
+        bgcolor="rgba(255,255,255,0.88)",
+        bordercolor="#E2E8F0",
+        borderwidth=1,
+        borderpad=5,
     )
 
     st.plotly_chart(fig, use_container_width=True)
@@ -153,7 +161,7 @@ def _render_timeline_chart(row: pd.Series, retraction_year: int):
 # ---------------------------------------------------------------------------
 
 def _render_citation_metrics(row: pd.Series):
-    st.markdown("#### 📊 Citation Metrics")
+    st.markdown("#### :material/analytics: Citation Metrics")
 
     m1, m2, m3 = st.columns(3)
     m1.metric("Total Citations",      _safe(row.get("total_citations"), "0"))
@@ -184,24 +192,18 @@ def _render_citation_metrics(row: pd.Series):
 # ---------------------------------------------------------------------------
 
 def render_paper_detail_page():
-    st.title("🔍 Paper Detail Explorer")
-    st.caption(
-        "Search for any retracted paper and explore its full citation timeline, "
-        "retraction metadata, classification, and auto-generated hypothesis."
-    )
-
     # ── Load data ─────────────────────────────────────────────────
     df = st.session_state.get("df_summaries")
 
     if df is None or df.empty:
         st.info(
-            "📭 No analysis data found.\n\n"
-            "Run **Full Analysis** on the Pipeline page first."
+            "No analysis data found. Run **Full Analysis** on Start & Upload first.",
+            icon=":material/info:",
         )
         return
 
     # ── Search bar ────────────────────────────────────────────────
-    st.markdown("### 🔎 Search Papers")
+    st.markdown("### :material/filter_alt: Search Papers")
 
     search_col1, search_col2 = st.columns([3, 1])
 
@@ -253,8 +255,7 @@ def render_paper_detail_page():
         title = _safe(r.get("title"), "Untitled")[:70]
         year  = _safe(r.get("pub_year"), "")
         cls   = _safe(r.get("classification"), "")
-        badge = {"Bad": "🔴", "Good": "🟢", "Neutral": "⚪"}.get(cls, "❓")
-        return f"{badge} [{rid}] {title} ({year})"
+        return f"[{cls}] [{rid}] {title} ({year})"
 
     labels = [_label(r) for _, r in df_search.iterrows()]
     record_ids = df_search["record_id"].tolist() if "record_id" in df_search.columns \
@@ -275,39 +276,43 @@ def render_paper_detail_page():
 
     # ── Paper header ──────────────────────────────────────────────
     title = _safe(row.get("title"), "Untitled Paper")
-    st.markdown(f"## 📄 {title}")
+    st.markdown(f"### :material/article: {title}")
 
     badge_col1, badge_col2, badge_col3, badge_col4 = st.columns(4)
 
     with badge_col1:
         cls = _safe(row.get("classification"), "Neutral")
-        st.markdown(f"**Classification**")
-        st.markdown(_classification_badge(cls))
+        st.markdown("**Classification**")
+        st.markdown(_classification_badge(cls), unsafe_allow_html=True)
 
     with badge_col2:
-        st.markdown(f"**Confidence**")
-        st.markdown(_confidence_badge(_safe(row.get("confidence"), "LOW")))
+        st.markdown("**Confidence**")
+        st.markdown(_confidence_badge(_safe(row.get("confidence"), "LOW")), unsafe_allow_html=True)
 
     with badge_col3:
         trend = _safe(row.get("trend_code"), "STABLE")
-        st.markdown(f"**Citation Trend**")
-        st.markdown(_trend_badge(trend))
+        st.markdown("**Citation Trend**")
+        st.markdown(_trend_badge(trend), unsafe_allow_html=True)
 
     with badge_col4:
         concern = bool(row.get("concern_flag", False))
-        st.markdown(f"**Concern Flag**")
-        st.markdown("⚠️ Yes — post-retraction citations rising" if concern
-                    else "✅ No")
+        st.markdown("**Concern Flag**")
+        concern_pill = (
+            render_pill("Rising Post-Retraction", variant="bad", icon_name="exclamation-triangle")
+            if concern
+            else render_pill("No Rising Concern", variant="good", icon_name="check-circle")
+        )
+        st.markdown(concern_pill, unsafe_allow_html=True)
 
     st.divider()
 
     # ── Tabs ──────────────────────────────────────────────────────
     tab1, tab2, tab3, tab4, tab5 = st.tabs([
-        "📋 Metadata",
-        "📈 Citation Timeline",
-        "🏷️ Classification",
-        "🔬 Hypothesis",
-        "📁 Raw Data",
+        ":material/description: Metadata",
+        ":material/timeline: Citation Timeline",
+        ":material/label: Classification",
+        ":material/science: Hypothesis",
+        ":material/table_view: Raw Data",
     ])
 
     # ── TAB 1: Metadata ───────────────────────────────────────────
@@ -315,7 +320,7 @@ def render_paper_detail_page():
         col1, col2 = st.columns(2)
 
         with col1:
-            st.markdown("#### 📌 Paper Details")
+            st.markdown("#### :material/article: Paper Details")
             st.markdown(f"**Record ID:** `{_safe(row.get('record_id'))}`")
             st.markdown(f"**DOI (original):** `{_safe(row.get('doi_original'))}`")
             st.markdown(f"**DOI (retraction):** `{_safe(row.get('doi_retraction'))}`")
@@ -326,7 +331,7 @@ def render_paper_detail_page():
             st.markdown(f"**Article type:** {_safe(row.get('article_type'))}")
 
         with col2:
-            st.markdown("#### 🏛️ Institutional Details")
+            st.markdown("#### :material/account_balance: Institutional Details")
             st.markdown(f"**Authors:** {_safe(row.get('authors_display'))}")
             st.markdown(f"**Institutions:** {_safe(row.get('institutions_display'))}")
             st.markdown(f"**Country:** {_safe(row.get('country'))}")
@@ -335,7 +340,7 @@ def render_paper_detail_page():
             st.markdown(f"**Subject:** {_safe(row.get('subject'))}")
 
         st.divider()
-        st.markdown("#### 📋 Retraction Details")
+        st.markdown("#### :material/gavel: Retraction Details")
 
         reason_raw = _safe(row.get("retraction_reason_raw"), "Not recorded")
         parts = [p.strip() for p in reason_raw.replace("+", ";").split(";")
@@ -354,11 +359,11 @@ def render_paper_detail_page():
                     f"{_safe(row.get('primary_cope'))}")
 
         st.divider()
-        st.markdown("#### 🔗 Data Sources")
+        st.markdown("#### :material/hub: Data Sources")
         st.markdown(f"**Sources used:** {_safe(row.get('data_sources_used'))}")
         st.markdown(f"**API fetch status:** {_safe(row.get('api_fetch_status'))}")
         st.markdown(f"**Abstract available:** "
-                    f"{'✅ Yes' if row.get('abstract_available') else '❌ No'}")
+                    f"{'Yes' if row.get('abstract_available') else 'No'}")
 
     # ── TAB 2: Citation Timeline ──────────────────────────────────
     with tab2:
@@ -368,7 +373,7 @@ def render_paper_detail_page():
         _render_citation_metrics(row)
 
         # Pre/post split table
-        st.markdown("#### 📅 Year-by-Year Breakdown")
+        st.markdown("#### :material/calendar_month: Year-by-Year Breakdown")
         timeline = _parse_timeline(
             row.get("full_timeline") or row.get("timeline_full")
         )
@@ -396,24 +401,24 @@ def render_paper_detail_page():
         cl1, cl2 = st.columns(2)
 
         with cl1:
-            st.markdown("#### 🏷️ Classification Result")
-            st.markdown(f"**Final classification:** "
-                        f"{_classification_badge(_safe(row.get('classification')))}")
-            st.markdown(f"**Confidence:** "
-                        f"{_confidence_badge(_safe(row.get('confidence')))}")
+            st.markdown("#### :material/label: Classification Result")
+            st.markdown("**Final classification:**")
+            st.markdown(_classification_badge(_safe(row.get("classification"))), unsafe_allow_html=True)
+            st.markdown("**Confidence:**")
+            st.markdown(_confidence_badge(_safe(row.get("confidence"))), unsafe_allow_html=True)
             st.markdown(f"**Decision source:** "
                         f"`{_safe(row.get('final_source'))}`")
             st.markdown(f"**Mixed signal flag:** "
-                        f"{'⚠️ Yes' if row.get('mixed_signal_flag') else '✅ No'}")
+                        f"{'Yes' if row.get('mixed_signal_flag') else 'No'}")
             st.markdown(f"**Abstract used:** "
-                        f"{'✅ Yes' if row.get('abstract_available') else '❌ No'}")
+                        f"{'Yes' if row.get('abstract_available') else 'No'}")
 
             note = _safe(row.get("classification_note"), "")
             if note:
                 st.markdown(f"**Note:** _{note}_")
 
         with cl2:
-            st.markdown("#### 🗂️ COPE Mapping")
+            st.markdown("#### :material/category: COPE Mapping")
             st.markdown(f"**Primary COPE category:**")
             cope = _safe(row.get("primary_cope"), "Unclassified")
             cope_conf = _safe(row.get("cope_confidence"), "LOW")
@@ -440,53 +445,53 @@ def render_paper_detail_page():
                     st.markdown(f"  - {cat}")
 
         st.divider()
-        st.markdown("#### 🔑 Matched Keywords")
+        st.markdown("#### :material/key: Matched Keywords")
         bad_kw  = _parse_list(row.get("bad_keywords"))
         good_kw = _parse_list(row.get("good_keywords"))
         neut_kw = _parse_list(row.get("neutral_keywords"))
 
         kw_col1, kw_col2, kw_col3 = st.columns(3)
         with kw_col1:
-            st.markdown("**🔴 Bad keywords**")
+            st.markdown(":red[**Bad keywords**]")
             if bad_kw:
                 for k in bad_kw: st.markdown(f"  - `{k}`")
             else:
                 st.caption("None matched")
 
         with kw_col2:
-            st.markdown("**🟢 Good keywords**")
+            st.markdown(":green[**Good keywords**]")
             if good_kw:
                 for k in good_kw: st.markdown(f"  - `{k}`")
             else:
                 st.caption("None matched")
 
         with kw_col3:
-            st.markdown("**⚪ Neutral keywords**")
+            st.markdown(":gray[**Neutral keywords**]")
             if neut_kw:
                 for k in neut_kw: st.markdown(f"  - `{k}`")
             else:
                 st.caption("None matched")
 
         st.divider()
-        st.markdown("#### 👤 Human Review Status")
+        st.markdown("#### :material/person_check: Human Review Status")
         hrs = _safe(row.get("human_review_status"), "Pending")
-        status_icons = {
-            "Pending":  "⏳ Pending",
-            "Reviewed": "✅ Reviewed",
-            "Skipped":  "⏭️ Skipped",
-            "Flagged":  "🚩 Flagged",
+        status_variants = {
+            "Pending":  ("Pending", "warn", "clock"),
+            "Reviewed": ("Reviewed", "good", "check-circle"),
+            "Skipped":  ("Skipped", "neutral", "clock"),
+            "Flagged":  ("Flagged", "bad", "flag"),
         }
-        st.markdown(f"**Status:** {status_icons.get(hrs, hrs)}")
+        lbl_s, var_s, ic_s = status_variants.get(hrs, (hrs, "neutral", "clock"))
+        st.markdown(render_pill(lbl_s, variant=var_s, icon_name=ic_s), unsafe_allow_html=True)
 
         from ui.manual_check import render_manual_reason_check
         render_manual_reason_check(row, key_prefix="pd_mc")
 
     # ── TAB 4: Hypothesis ─────────────────────────────────────────
     with tab4:
-        st.markdown("#### 🔬 Auto-Generated Research Hypothesis")
+        st.markdown("#### :material/science: Auto-Generated Research Hypothesis")
         st.caption(
-            "Generated by RetractVision Step 23 based on classification "
-            "× citation trend template."
+            "Generated from classification and citation trend rules."
         )
 
         hyp = _safe(row.get("hypothesis_text"), "")
@@ -495,19 +500,20 @@ def render_paper_detail_page():
             if "HYPOTHESIS:" in hyp:
                 context, _, hypothesis = hyp.partition("HYPOTHESIS:")
                 st.markdown("**Context:**")
-                st.info(context.strip())
+                st.info(context.strip(), icon=":material/info:")
                 st.markdown("**Hypothesis:**")
-                st.success("HYPOTHESIS: " + hypothesis.strip())
+                st.success("HYPOTHESIS: " + hypothesis.strip(), icon=":material/check_circle:")
             else:
-                st.info(hyp)
+                st.info(hyp, icon=":material/info:")
         else:
             st.warning(
                 "No hypothesis generated for this paper. "
-                "Run the full pipeline to generate hypotheses."
+                "Run the full pipeline to generate hypotheses.",
+                icon=":material/warning:",
             )
 
         st.divider()
-        st.markdown("#### 📊 Supporting Evidence")
+        st.markdown("#### :material/analytics: Supporting Evidence")
 
         ev1, ev2, ev3 = st.columns(3)
         ev1.metric("Pre-retraction citations",  _safe(row.get("pre_total"),  "0"))
@@ -516,15 +522,15 @@ def render_paper_detail_page():
 
         ev4, ev5, ev6 = st.columns(3)
         ev4.metric("Concern flag",
-                   "⚠️ Yes" if row.get("concern_flag") else "✅ No")
+                   "Yes" if row.get("concern_flag") else "No")
         ev5.metric("Time to retraction",
                    f"{_safe(row.get('time_to_retraction'))} yrs")
         ev6.metric("FWCI", _safe(row.get("fwci")))
 
     # ── TAB 5: Raw Data ───────────────────────────────────────────
     with tab5:
-        st.markdown("#### 📁 Full Record (All Fields)")
-        st.caption("All 45+ fields for this paper.")
+        st.markdown("#### :material/table_view: Full Record (All Fields)")
+        st.caption("Complete summary attributes for this paper.")
 
         raw_data = {
             k: str(v) for k, v in row.to_dict().items()
@@ -545,7 +551,8 @@ def render_paper_detail_page():
             index=False, encoding="utf-8-sig"
         )
         st.download_button(
-            "⬇️ Download this paper's data",
+            "Download this paper's data",
+            icon=":material/download:",
             data=single_csv,
             file_name=f"paper_{_safe(row.get('record_id'),'unknown')}.csv",
             mime="text/csv",

@@ -13,6 +13,7 @@ __pycache__/
 *.csv
 *.xlsx
 data/
+!assets/sample_retraction_watch_50.csv
 
 # Streamlit cache
 .streamlit/secrets.toml

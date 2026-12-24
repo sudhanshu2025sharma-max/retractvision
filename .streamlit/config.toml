@@ -1,5 +1,13 @@
 # .streamlit/config.toml
 
+[theme]
+base = "light"
+primaryColor = "#1D4ED8"
+backgroundColor = "#F8FAFC"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#0F172A"
+font = "sans serif"
+
 [server]
 maxUploadSize = 500          # MB — increase from default 200
 enableXsrfProtection = false # Disable XSRF if behind proxy

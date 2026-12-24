@@ -15,6 +15,7 @@ from __future__ import annotations
 import streamlit as st
 import pandas as pd
 from datetime import datetime
+from ui.theme import render_hero, render_pill
 
 from processing.review_queue_builder import (
     queue_summary,
@@ -107,17 +108,17 @@ def _apply_flag_and_save(record_id: str, note: str):
 # ---------------------------------------------------------------------------
 
 PRIORITY_COLOURS = {
-    "High":   "🔴",
-    "Medium": "🟡",
-    "Low":    "🟢",
+    "High":   "[HIGH]",
+    "Medium": "[MED]",
+    "Low":    "[LOW]",
 }
 
 DECISION_COLOURS = {
-    "Bad":     "🔴",
-    "Good":    "🟢",
-    "Neutral": "⚪",
-    "Skipped": "⏭️",
-    "Flagged": "🚩",
+    "Bad":     "Bad",
+    "Good":    "Good",
+    "Neutral": "Neutral",
+    "Skipped": "Skipped",
+    "Flagged": "Flagged",
 }
 
 COPE_BADGE_COLOURS = {
@@ -138,10 +139,11 @@ COPE_BADGE_COLOURS = {
 # ---------------------------------------------------------------------------
 
 def render_review_queue_page():
-    st.title("👤 Human Review Queue")
-    st.caption(
-        "Papers classified as **Neutral** require human review. "
-        "Read the context and assign a final classification."
+    render_hero(
+        kicker="Human-in-the-Loop Verification",
+        title="Review Queue",
+        subtitle="Audit unclear (Neutral) retraction notices, inspect automated reasoning, and persist manual classification overrides.",
+        icon_name="clipboard-check",
     )
 
     # ── Load data ────────────────────────────────────────────────
@@ -150,15 +152,16 @@ def render_review_queue_page():
 
     if df_queue is None or df_queue.empty:
         st.info(
-            "📭 No papers in the review queue.\n\n"
-            "Run **Full Analysis** on the Pipeline page first."
+            "No papers currently in the review queue. "
+            "Run **Full Analysis** on Start & Upload first.",
+            icon=":material/info:",
         )
         return
 
     if df_summaries is None or df_summaries.empty:
         st.warning(
-            "⚠️ df_summaries not found in session state. "
-            "Please re-run the pipeline."
+            "Active summaries not found in session state. Please re-run the analysis.",
+            icon=":material/warning:",
         )
         return
 
@@ -180,16 +183,16 @@ def render_review_queue_page():
     done    = len(decisions)
     pct     = min(done / total_q * 100, 100) if total_q > 0 else 0
 
-    st.markdown("### 📊 Review Progress")
+    st.markdown("### :material/analytics: Review Progress")
     col1, col2, col3, col4, col5 = st.columns(5)
-    col1.metric("📋 Total",     total_q)
-    col2.metric("✅ Reviewed",  sum(1 for d in decisions.values()
+    col1.metric("Total",     total_q)
+    col2.metric("Reviewed",  sum(1 for d in decisions.values()
                                     if d.get("decision") in {"Bad","Good","Neutral"}))
-    col3.metric("⏭️ Skipped",   sum(1 for d in decisions.values()
+    col3.metric("Skipped",   sum(1 for d in decisions.values()
                                     if d.get("decision") == "Skipped"))
-    col4.metric("🚩 Flagged",   sum(1 for d in decisions.values()
+    col4.metric("Flagged",   sum(1 for d in decisions.values()
                                     if d.get("decision") == "Flagged"))
-    col5.metric("⏳ Remaining", max(total_q - done, 0))
+    col5.metric("Remaining", max(total_q - done, 0))
 
     st.progress(pct / 100, text=f"{pct:.0f}% complete")
     st.divider()
@@ -250,11 +253,11 @@ def render_review_queue_page():
 
         # Card header colour based on priority
         priority = row.get("review_priority", "Low")
-        icon     = PRIORITY_COLOURS.get(priority, "⚪")
-        dec_icon = DECISION_COLOURS.get(current_decision, "⏳")
+        icon     = PRIORITY_COLOURS.get(priority, "[LOW]")
+        dec_icon = DECISION_COLOURS.get(current_decision, "Pending")
 
         title = str(row.get("title", "Untitled"))[:120]
-        label = f"{icon} {dec_icon} **{record_id}** — {title}"
+        label = f"{icon} [{dec_icon}] **{record_id}** — {title}"
 
         with st.expander(label, expanded=(current_decision == "Pending")):
 
@@ -266,19 +269,19 @@ def render_review_queue_page():
                 st.markdown(f"**Subject:** {row.get('subject','—')}")
             with meta_col2:
                 st.markdown(f"**Total citations:** {row.get('total_citations','—')}")
-                st.markdown(f"**Concern flag:** {'⚠️ Yes' if row.get('concern_flag') else '✅ No'}")
+                st.markdown(f"**Concern flag:** {'Yes (Rising)' if row.get('concern_flag') else 'No'}")
                 st.markdown(f"**Citation trend:** {row.get('trend_label','—')}")
             with meta_col3:
                 cope_cat = str(row.get("primary_cope", "Unclassified"))
                 cope_col = COPE_BADGE_COLOURS.get(cope_cat, "gray")
-                st.markdown(f"**COPE category:**")
+                st.markdown("**COPE category:**")
                 st.markdown(f":{cope_col}[{cope_cat}]")
                 st.markdown(f"**Confidence:** {row.get('confidence','—')}")
 
             st.divider()
 
             # ── Retraction reason ─────────────────────────────
-            st.markdown("**📋 Retraction Reason:**")
+            st.markdown("**:material/gavel: Retraction Reason:**")
             reason = str(row.get("retraction_reason_raw", "Not recorded"))
             # Format semicolon-separated reasons as bullets
             parts = [p.strip() for p in reason.replace("+", ";").split(";")
@@ -292,8 +295,8 @@ def render_review_queue_page():
             # ── Hypothesis ────────────────────────────────────
             hyp = str(row.get("hypothesis_text", ""))
             if hyp and hyp != "nan":
-                st.markdown("**🔬 Auto-generated Hypothesis:**")
-                st.info(hyp)
+                st.markdown("**:material/science: Auto-generated Hypothesis:**")
+                st.info(hyp, icon=":material/info:")
 
             # ── Matched keywords ──────────────────────────────
             kw = row.get("matched_keywords", [])
@@ -310,9 +313,10 @@ def render_review_queue_page():
             # ── Current decision status ───────────────────────
             if current_decision not in ("Pending",):
                 st.success(
-                    f"**Current decision:** {dec_icon} {current_decision}"
+                    f"**Current decision:** {current_decision}"
                     + (f" — *{existing.get('note','')}*"
-                       if existing.get("note") else "")
+                       if existing.get("note") else ""),
+                    icon=":material/check_circle:",
                 )
 
             # ── Reviewer note ─────────────────────────────────
@@ -330,60 +334,65 @@ def render_review_queue_page():
 
             with btn_col1:
                 if st.button(
-                    "🔴 Bad",
+                    "Bad",
+                    icon=":material/report:",
                     key=f"bad_{record_id}",
                     use_container_width=True,
                     type="primary" if current_decision == "Bad" else "secondary",
                 ):
                     _apply_and_save(record_id, "Bad", reviewer_note)
-                    st.success(f"✅ Marked as Bad")
+                    st.toast(f"Marked {record_id} as Misconduct (Bad)")
                     st.rerun()
 
             with btn_col2:
                 if st.button(
-                    "🟢 Good",
+                    "Good",
+                    icon=":material/verified:",
                     key=f"good_{record_id}",
                     use_container_width=True,
                     type="primary" if current_decision == "Good" else "secondary",
                 ):
                     _apply_and_save(record_id, "Good", reviewer_note)
-                    st.success(f"✅ Marked as Good")
+                    st.toast(f"Marked {record_id} as Honest Error (Good)")
                     st.rerun()
 
             with btn_col3:
                 if st.button(
-                    "⚪ Neutral",
+                    "Neutral",
+                    icon=":material/help_outline:",
                     key=f"neutral_{record_id}",
                     use_container_width=True,
                     type="primary" if current_decision == "Neutral" else "secondary",
                 ):
                     _apply_and_save(record_id, "Neutral", reviewer_note)
-                    st.success(f"✅ Confirmed as Neutral")
+                    st.toast(f"Confirmed {record_id} as Neutral")
                     st.rerun()
 
             with btn_col4:
                 if st.button(
-                    "⏭️ Skip",
+                    "Skip",
+                    icon=":material/skip_next:",
                     key=f"skip_{record_id}",
                     use_container_width=True,
                 ):
                     _apply_skip_and_save(record_id)
-                    st.info("⏭️ Skipped")
+                    st.toast(f"Skipped {record_id}")
                     st.rerun()
 
             with btn_col5:
                 if st.button(
-                    "🚩 Flag",
+                    "Flag",
+                    icon=":material/flag:",
                     key=f"flag_{record_id}",
                     use_container_width=True,
                 ):
                     _apply_flag_and_save(record_id, reviewer_note)
-                    st.warning("🚩 Flagged for second opinion")
+                    st.toast(f"Flagged {record_id} for second opinion")
                     st.rerun()
 
     # ── Export section ────────────────────────────────────────────
     st.divider()
-    st.markdown("### 📥 Export")
+    st.markdown("### :material/download: Export")
 
     exp_col1, exp_col2 = st.columns(2)
 
@@ -393,7 +402,8 @@ def render_review_queue_page():
         if df_final is not None and not df_final.empty:
             csv_results = df_final.to_csv(index=False, encoding="utf-8-sig")
             st.download_button(
-                label="⬇️ Download Full Results CSV",
+                label="Download Full Results CSV",
+                icon=":material/download:",
                 data=csv_results,
                 file_name="results_reviewed.csv",
                 mime="text/csv",
@@ -405,7 +415,8 @@ def render_review_queue_page():
         if df_queue is not None and not df_queue.empty:
             csv_queue = df_queue.to_csv(index=False, encoding="utf-8-sig")
             st.download_button(
-                label="⬇️ Download Review Queue CSV",
+                label="Download Review Queue CSV",
+                icon=":material/download:",
                 data=csv_queue,
                 file_name="review_queue.csv",
                 mime="text/csv",
@@ -414,7 +425,7 @@ def render_review_queue_page():
 
     # ── Decision log ──────────────────────────────────────────────
     if decisions:
-        with st.expander(f"📋 Decision log ({len(decisions)} entries)"):
+        with st.expander(f"Decision log ({len(decisions)} entries)", icon=":material/history:"):
             log_rows = [
                 {
                     "record_id": rid,

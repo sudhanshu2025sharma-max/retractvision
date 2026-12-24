@@ -94,7 +94,10 @@ def load_csv(file_obj, filename: str = "upload.csv") -> dict:
 
     # ── Step 1: Read raw bytes ────────────────────────────────────────────────
     try:
-        raw_bytes = file_obj.read()
+        if isinstance(file_obj, (str, Path)):
+            raw_bytes = Path(file_obj).read_bytes()
+        else:
+            raw_bytes = file_obj.read()
         if len(raw_bytes) == 0:
             return _make_result(
                 success  = False,

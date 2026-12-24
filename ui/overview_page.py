@@ -15,7 +15,7 @@ from visualisation.summary_charts import (
 
 
 def render_overview_page():
-    st.title("🔬 RetractVision — Overview")
+    st.title(":material/analytics: RetractVision — Overview")
     st.caption(
         "Summary statistics and charts for the full retracted paper dataset."
     )
@@ -25,8 +25,9 @@ def render_overview_page():
 
     if df_summaries is None or df_summaries.empty:
         st.info(
-            "📭 No analysis results found.\n\n"
-            "Upload a CSV and run **Full Analysis** on the Pipeline page."
+            "No analysis results found. "
+            "Upload a CSV or load the 50-record demo on Start & Upload.",
+            icon=":material/info:",
         )
         return
 

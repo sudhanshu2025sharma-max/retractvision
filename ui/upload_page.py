@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import ast
+from pathlib import Path
 import pandas as pd
 import streamlit as st
+
+from core.config import BASE_DIR
 
 from core.data_ingestion import (
     REQUIRED_COLUMNS,
@@ -21,6 +24,9 @@ from processing.pipeline_runner import (
 )
 from processing.review_queue_builder import load_review_queue
 from processing.review_engine import apply_all_saved_decisions, load_decisions
+from ui.theme import icon_svg, render_hero
+
+SAMPLE_RW_PATH: Path = BASE_DIR / "assets" / "sample_retraction_watch_50.csv"
 
 _DICT_COLS = ("full_timeline", "pre_retraction", "post_retraction")
 _LIST_COLS = (
@@ -99,6 +105,38 @@ def load_saved_results() -> bool:
     return True
 
 
+def load_sample_demo() -> bool:
+    """Load the 50-record genuine Retraction Watch demo CSV into session state."""
+    if not SAMPLE_RW_PATH.exists():
+        st.error("Sample Retraction Watch demo file not found.", icon=":material/error:")
+        return False
+
+    clear_data()
+    with st.spinner("Loading 50 Retraction Watch records…"):
+        with open(SAMPLE_RW_PATH, "rb") as demo_f:
+            res = load_csv(demo_f, filename=SAMPLE_RW_PATH.name)
+
+    df = res.get("df") if isinstance(res, dict) else None
+    err = res.get("error") if isinstance(res, dict) else "Invalid loader response"
+    if not res.get("success") or df is None:
+        st.error(f"Could not read demo CSV: {err}", icon=":material/error:")
+        return False
+
+    val = validate_columns(df)
+    if not val.is_valid:
+        st.error("Demo CSV failed column validation.", icon=":material/warning:")
+        return False
+
+    mapped_df = val.df_mapped if val.df_mapped is not None else df
+    st.session_state["df_raw"] = mapped_df
+    st.session_state["df_filtered"] = mapped_df.copy()
+    st.session_state["uploaded_filename"] = SAMPLE_RW_PATH.name
+    st.session_state["upload_row_count"] = len(mapped_df)
+    st.session_state["_is_demo_dataset"] = True
+    log_event("INFO", f"Loaded 50-record Retraction Watch demo ({len(mapped_df):,} rows)")
+    return True
+
+
 def _handle_csv_upload(uploaded_file) -> None:
     """Load, validate, and store an uploaded Retraction Watch CSV."""
     if uploaded_file is None:
@@ -137,12 +175,15 @@ def _handle_csv_upload(uploaded_file) -> None:
 
 def render_upload_page() -> None:
     """Main Start & Upload page."""
-    st.title(":material/analytics: RetractVision")
-    st.markdown(
-        "Check whether retracted scientific papers stop being cited — "
-        "upload a **Retraction Watch CSV** and run the analysis in one click."
+    render_hero(
+        kicker="Research Integrity & Citation Audit",
+        title="RetractVision",
+        subtitle=(
+            "Audit whether retracted conference papers stop attracting citations. "
+            "Upload any Retraction Watch CSV export or launch the 50-record Retraction Watch demo in one click."
+        ),
+        icon_name="shield-check",
     )
-    st.divider()
 
     has_raw = st.session_state.get("df_raw") is not None
     has_summaries = st.session_state.get("df_summaries") is not None
@@ -154,7 +195,7 @@ def render_upload_page() -> None:
 
     # ── Clean 3-step progress bar ─────────────────────────────────────────────
     _render_step_bar(has_raw=has_raw, has_summaries=has_summaries)
-    st.divider()
+    st.markdown("")
 
     # ── State 2: Results ready ────────────────────────────────────────────────
     if has_summaries:
@@ -170,25 +211,46 @@ def render_upload_page() -> None:
 
 
 def _render_onboarding() -> None:
-    """Clean entry screen with direct upload and optional saved-results loader."""
+    """Engaging entry screen with 3-step cards, 50-record demo CTA, upload, and saved-results resume."""
     c1, c2, c3 = st.columns(3)
-    with c1:
-        st.markdown("#### :material/looks_one: Upload CSV")
-        st.caption("Drop a Retraction Watch CSV export below.")
-    with c2:
-        st.markdown("#### :material/looks_two: Run Analysis")
-        st.caption("Fetches citations from Crossref & OpenAlex automatically.")
-    with c3:
-        st.markdown("#### :material/looks_3: Explore Results")
-        st.caption("View trends, misconduct vs. honest error, and flagged papers.")
+    steps = [
+        ("1", "file-spreadsheet", "Load Retraction Watch Data", "Upload your own CSV export or launch our 50-record Retraction Watch demo."),
+        ("2", "database", "Enrich via Crossref & OpenAlex", "Reconstruct pre/post timelines, notice abstracts, and citation speeds cleanly."),
+        ("3", "clipboard-check", "Explore & Verify Reasons", "Inspect trend charts, COPE labels, and confirm unclear notices manually."),
+    ]
+    for col, (num, icon_n, head, desc) in zip((c1, c2, c3), steps):
+        with col:
+            svg = icon_svg(icon_n, size=15, color="#1D4ED8")
+            st.markdown(
+                f"""
+                <div class="rv-step-card">
+                    <div class="rv-step-head">
+                        <span class="rv-step-num">{num}</span>
+                        {svg}
+                        <span>{head}</span>
+                    </div>
+                    <p class="rv-step-body">{desc}</p>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
 
-    st.divider()
+    st.markdown("")
 
     has_saved = RESULTS_FILE.exists()
-    if has_saved:
-        col_up, col_saved = st.columns([1.4, 1])
+    has_demo = SAMPLE_RW_PATH.exists()
+
+    if has_demo and has_saved:
+        col_up, col_demo, col_saved = st.columns([1.35, 1.0, 1.0])
+    elif has_demo:
+        col_up, col_demo = st.columns([1.45, 1.0])
+        col_saved = None
+    elif has_saved:
+        col_up, col_saved = st.columns([1.45, 1.0])
+        col_demo = None
     else:
         col_up = st.container()
+        col_demo = None
         col_saved = None
 
     with col_up:
@@ -198,18 +260,37 @@ def _render_onboarding() -> None:
                 label="Choose a CSV file",
                 type=["csv"],
                 key="main_csv_uploader",
-                help="Supports UTF-8, Latin-1, and Windows-1252 CSV files.",
+                help="Supports UTF-8, Latin-1, and Windows-1252 CSV exports.",
             )
             if uploaded is not None:
                 _handle_csv_upload(uploaded)
+
+    if col_demo is not None:
+        with col_demo:
+            with st.container(border=True):
+                st.subheader(":material/bolt: Quick 50-Record Demo")
+                st.caption(
+                    "Load **50 authentic Retraction Watch** conference records to explore the full "
+                    "pipeline, timelines, COPE mapping, and Manual Reason Check immediately."
+                )
+                if st.button(
+                    "Load 50 Sample Entries",
+                    icon=":material/dataset:",
+                    type="primary",
+                    use_container_width=True,
+                    key="btn_load_demo_50",
+                ):
+                    if load_sample_demo():
+                        st.toast("Loaded 50 Retraction Watch sample records.")
+                        st.rerun()
 
     if col_saved is not None:
         with col_saved:
             with st.container(border=True):
                 st.subheader(":material/history: Resume Previous Work")
                 st.caption(
-                    f"Found saved analysis results (`{RESULTS_FILE.name}`). "
-                    "Load them immediately without re-running API lookups."
+                    f"Found saved results (`{RESULTS_FILE.name}`). "
+                    "Open dashboards immediately without re-querying APIs."
                 )
                 if st.button(
                     "Load Saved Results",
@@ -224,23 +305,24 @@ def _render_onboarding() -> None:
 
     with st.expander("What CSV format is needed?", icon=":material/help:", expanded=False):
         st.markdown(
-            "Download a database export from [Retraction Watch](https://retractionwatch.com/). "
+            "Download open exports from [Crossref Retraction Watch Data](https://gitlab.com/crossref/retraction-watch-data) "
+            "or [Retraction Watch](https://retractionwatch.com/). "
             "Required columns: " + ", ".join(f"`{c}`" for c in REQUIRED_COLUMNS)
         )
 
 
 def _render_step_bar(has_raw: bool, has_summaries: bool) -> None:
-    """Simple 3-step visual progress bar."""
+    """Animated 3-step visual progress bar."""
     s1, s2, s3 = st.columns(3)
-    s1.markdown(
-        ":material/check_circle: **1. Data Loaded**" if has_raw else ":material/radio_button_unchecked: **1. Load Data**"
-    )
-    s2.markdown(
-        ":material/check_circle: **2. Analysis Complete**" if has_summaries else ":material/pending: **2. Run Analysis**"
-    )
-    s3.markdown(
-        ":material/check_circle: **3. Ready to Explore**" if has_summaries else ":material/radio_button_unchecked: **3. Explore Results**"
-    )
+    steps = [
+        (s1, has_raw, not has_raw, "1. Data Loaded" if has_raw else "1. Load Data"),
+        (s2, has_summaries, has_raw and not has_summaries, "2. Analysis Complete" if has_summaries else "2. Run Analysis"),
+        (s3, has_summaries, False, "3. Ready to Explore" if has_summaries else "3. Explore Results"),
+    ]
+    for col, is_done, is_active, label in steps:
+        cls = "done" if is_done else ("active" if is_active else "")
+        ic = icon_svg("check-circle" if is_done else ("lightning" if is_active else "clock"), size=15)
+        col.markdown(f'<div class="rv-prog-pill {cls}">{ic}<span>{label}</span></div>', unsafe_allow_html=True)
 
 
 def _render_run_panel(df_raw: pd.DataFrame) -> None:
@@ -392,10 +474,10 @@ def _render_completed_summary(df_sum: pd.DataFrame) -> None:
     c5.metric("Still Cited", f"{concern_n:,}", help="Still gaining citations after retraction.")
 
     st.markdown("")
-    b1, b2, b3, b4 = st.columns([1.4, 1.2, 1, 1])
+    b1, b2, b3, b4, b5 = st.columns([1.3, 1.1, 1.1, 1, 0.85])
     with b1:
         if st.button(
-            "Open Results Dashboard",
+            "Results Dashboard",
             icon=":material/analytics:",
             type="primary",
             use_container_width=True,
@@ -405,7 +487,7 @@ def _render_completed_summary(df_sum: pd.DataFrame) -> None:
             st.rerun()
     with b2:
         if st.button(
-            "Explore Papers",
+            "Paper Explorer",
             icon=":material/search:",
             use_container_width=True,
             key="go_detail",
@@ -413,6 +495,15 @@ def _render_completed_summary(df_sum: pd.DataFrame) -> None:
             st.session_state["_nav_override"] = ":material/search: Paper Explorer"
             st.rerun()
     with b3:
+        if st.button(
+            "Review Queue",
+            icon=":material/fact_check:",
+            use_container_width=True,
+            key="go_review_q",
+        ):
+            st.session_state["_nav_override"] = ":material/fact_check: Review Queue"
+            st.rerun()
+    with b4:
         csv_bytes = df_sum.to_csv(index=False, encoding="utf-8-sig").encode("utf-8-sig")
         st.download_button(
             "Download CSV",
@@ -423,7 +514,7 @@ def _render_completed_summary(df_sum: pd.DataFrame) -> None:
             use_container_width=True,
             key="dl_main_results",
         )
-    with b4:
+    with b5:
         if st.button(
             "Re-run",
             icon=":material/replay:",
